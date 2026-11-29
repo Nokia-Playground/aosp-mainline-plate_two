@@ -1,0 +1,116 @@
+#
+# Copyright (C) 2026 The Android Open Source Project
+# Copyright (C) 2026 LineageOS Project
+# SPDX-License-Identifier: Apache-2.0
+#
+
+DEVICE_PATH := device/nokia/PL2_mainline
+
+# Initial bringup switch (Retained for Stage 1-6 bringup: keeps SELinux permissive & console root shell)
+TARGET_INITIAL_BRINGUP ?= true
+
+# Enforce generic fallbacks for media, camera, and audio during initial bringup
+# (prevents pulling unbuilt/unfixed hardware HALs into /vendor before Stage 6)
+TARGET_CAMERA_PROVIDER_HAL :=
+TARGET_MEDIA_C2_HAL :=
+TARGET_AUDIO_HAL :=
+
+# Inherit common mainline configurations
+$(call inherit-product, device/mainline/common/mainline_common.mk)
+
+# Inherit proprietary vendor configurations
+$(call inherit-product-if-exists, vendor/nokia/PL2_mainline/pl2_mainline-vendor.mk)
+
+# Page size configuration
+PRODUCT_PAGE_SIZE_AGNOSTIC := false
+PRODUCT_MAX_PAGE_SIZE_SUPPORTED := 65536
+
+# Dalvik / Art heap
+$(call inherit-product, frameworks/native/build/phone-xhdpi-4096-dalvik-heap.mk)
+
+# Display resolution & assets
+TARGET_SCREEN_WIDTH := 1080
+TARGET_SCREEN_HEIGHT := 1920
+PRODUCT_AAPT_CONFIG := normal
+PRODUCT_AAPT_PREF_CONFIG := xxhdpi
+
+# Device Overlays
+DEVICE_PACKAGE_OVERLAYS += $(DEVICE_PATH)/overlays
+
+# Packages & Memfd (pristine/community kernel support)
+PRODUCT_PACKAGES += \
+    init_first_stage \
+    android.hardware.boot-service.qti \
+    android.hardware.boot-service.qti.recovery \
+    bootctl \
+    fastbootd \
+    use_memfd.rc \
+    vendor_bt_firmware_mountpoint \
+    vendor_dsp_mountpoint \
+    vendor_firmware_mnt_mountpoint
+
+# Soong Namespaces & Configuration
+$(call soong_config_set_bool,QTI_GPT_UTILS,USE_BSG_FRAMEWORK,false)
+$(call soong_config_set,minigbm_upstream,platform,msm)
+$(call soong_config_set,minigbm,platform,msm)
+SOONG_CONFIG_minigbm_upstream_platform := msm
+SOONG_CONFIG_minigbm_platform := msm
+
+PRODUCT_SOONG_NAMESPACES += \
+    $(DEVICE_PATH) \
+    device/mainline/common \
+    hardware/mainline/common \
+    kernel/mainline/configs \
+    vendor/mainline \
+    external/alsa-lib \
+    external/alsa-ucm-conf \
+    external/linux-firmware-mainline \
+    external/mesa3d \
+    external/minigbm-upstream \
+    external/libdrm
+
+# Dynamic partitions
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
+PRODUCT_RETROFIT_DYNAMIC_PARTITIONS := true
+
+PRODUCT_PACKAGES += \
+    check_dynamic_partitions \
+    lpdump \
+    lpflash
+
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_system=true \
+    POSTINSTALL_PATH_system=system/bin/otapreopt_script \
+    FILESYSTEM_TYPE_system=ext4 \
+    POSTINSTALL_OPTIONAL_system=true
+
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_product=true \
+    POSTINSTALL_PATH_product=bin/check_dynamic_partitions \
+    FILESYSTEM_TYPE_product=ext4 \
+    POSTINSTALL_OPTIONAL_product=false
+
+# Init & rootdir packages
+PRODUCT_PACKAGES += \
+    fstab.nokia-pl2 \
+    fstab.nokia-pl2.ramdisk \
+    fstab.qcom \
+    fstab.qcom.ramdisk \
+    fstab.default \
+    init.nokia-pl2.rc \
+    init.recovery.nokia-pl2.rc \
+    init.recovery.qcom.rc \
+    ueventd.nokia-pl2.rc
+
+# Shipping API & Relaxed VINTF for initial bringup
+PRODUCT_SHIPPING_API_LEVEL := 27
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
+
+# Enforce VINTF manifest specification via DEVICE_MANIFEST_FILE
+PRODUCT_COPY_FILES := $(filter-out %/manifest.xml:$(TARGET_COPY_OUT_VENDOR)/etc/vintf/manifest.xml %/manifest.xml:vendor/etc/vintf/manifest.xml,$(PRODUCT_COPY_FILES))
+
+# Filter duplicate firmware files provided by external/linux-firmware-mainline
+PRODUCT_COPY_FILES := $(filter-out %/a530_pm4.fw:% %/a530_pfp.fw:%,$(PRODUCT_COPY_FILES))
+
+# Filter duplicate ueventd.rc (common ueventd.rc is provided by ueventd.mainline.rc Soong module)
+PRODUCT_COPY_FILES := $(filter-out %:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc %:vendor/etc/ueventd.rc,$(PRODUCT_COPY_FILES))
